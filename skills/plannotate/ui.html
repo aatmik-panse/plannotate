@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plannotate — plan review</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23C0392B'/%3E%3Ctext x='12' y='17' text-anchor='middle' font-size='14' fill='white'%3E✎%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --paper: #FBFAF7;
+    --paper-raised: #FFFFFF;
+    --rail-bg: #F3F1EC;
+    --ink: #1A1C21;
+    --ink-soft: #5A5E68;
+    --ink-faint: #9A9DA6;
+    --line: #E4E1D9;
+    --line-strong: #CFCCC2;
+    --pencil: #C0392B;          /* proofreader's red: deletions, request changes */
+    --pencil-wash: #C0392B14;
+    --comment: #3056C8;         /* ink blue: comments */
+    --comment-wash: #3056C81A;
+    --suggest: #2E7D4F;         /* leaf green: suggestions, approve */
+    --suggest-wash: #2E7D4F1A;
+    --shadow: 0 1px 2px rgba(20,20,24,.05), 0 8px 24px rgba(20,20,24,.08);
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  html[data-theme="dark"] {
+    --paper: #16181D;
+    --paper-raised: #1D2026;
+    --rail-bg: #131519;
+    --ink: #E9E7E1;
+    --ink-soft: #A9ACB4;
+    --ink-faint: #6D7078;
+    --line: #2A2D35;
+    --line-strong: #3A3E48;
+    --pencil: #E05A4A;
+    --pencil-wash: #E05A4A1F;
+    --comment: #7C97F2;
+    --comment-wash: #7C97F226;
+    --suggest: #5CB884;
+    --suggest-wash: #5CB88426;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.45);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible {
+    outline: 2px solid var(--comment); outline-offset: 2px;
+  }
+
+  /* ── Header ─────────────────────────────────────────────── */
+  header {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 20px;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .wordmark {
+    font-family: var(--serif); font-size: 17px; font-weight: 600; letter-spacing: .01em;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .wordmark .nib {
+    width: 22px; height: 22px; border-radius: 6px;
+    background: var(--pencil); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; font-family: var(--sans);
+  }
+  .crumb { color: var(--ink-faint); font-size: 13px; font-family: var(--mono); }
+  .crumb b { color: var(--ink-soft); font-weight: 500; }
+  header .spacer { flex: 1; }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: 8px; font-size: 15px;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: var(--ink-soft); border: 1px solid transparent;
+  }
+  .icon-btn:hover { background: var(--rail-bg); border-color: var(--line); }
+  .skip-btn { font-size: 13px; color: var(--ink-faint); padding: 6px 10px; border-radius: 8px; }
+  .skip-btn:hover { color: var(--ink-soft); background: var(--rail-bg); }
+
+  /* ── Layout ─────────────────────────────────────────────── */
+  .main {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 720px) minmax(280px, 1fr);
+    gap: 0 36px;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0 24px 140px;
+  }
+  @media (max-width: 1100px) { .main { grid-template-columns: minmax(0,720px) minmax(240px,1fr); } .outline { display: none; } }
+  @media (max-width: 760px)  { .main { grid-template-columns: minmax(0,1fr); } .rail { display: none; } }
+
+  /* ── Outline ────────────────────────────────────────────── */
+  .outline { padding-top: 40px; }
+  .outline-inner { position: sticky; top: 72px; max-height: calc(100vh - 200px); overflow-y: auto; }
+  .outline h4 {
+    margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--ink-faint);
+  }
+  .outline a {
+    display: flex; align-items: baseline; gap: 6px;
+    padding: 4px 8px; margin-left: -8px; border-radius: 6px;
+    color: var(--ink-soft); text-decoration: none; font-size: 13px; line-height: 1.35;
+  }
+  .outline a:hover { background: var(--rail-bg); color: var(--ink); }
+  .outline a.lvl-2 { padding-left: 20px; }
+  .outline a.lvl-3 { padding-left: 34px; font-size: 12px; }
+  .outline .dot {
+    flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--pencil);
+    align-self: center; visibility: hidden;
+  }
+  .outline a.marked .dot { visibility: visible; }
+
+  /* ── Document ───────────────────────────────────────────── */
+  .doc-col { padding-top: 40px; min-width: 0; }
+  .doc-meta {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-faint);
+    display: flex; gap: 14px; flex-wrap: wrap;
+    padding-bottom: 14px; margin-bottom: 26px;
+    border-bottom: 1px solid var(--line);
+  }
+  .doc-frame { position: relative; padding-left: 26px; }
+  .doc-frame::before {           /* the galley margin rule */
+    content: ""; position: absolute; left: 0; top: 4px; bottom: 4px;
+    width: 1px; background: var(--pencil); opacity: .45;
+  }
+  #doc { font-family: var(--serif); font-size: 17.5px; line-height: 1.72; }
+  #doc > :first-child { margin-top: 0; }
+  #doc h1, #doc h2, #doc h3, #doc h4 { font-family: var(--serif); line-height: 1.25; scroll-margin-top: 80px; }
+  #doc h1 { font-size: 34px; font-weight: 650; letter-spacing: -.01em; margin: 0 0 18px; }
+  #doc h2 { font-size: 24px; font-weight: 600; margin: 40px 0 12px; }
+  #doc h3 { font-size: 19px; font-weight: 600; margin: 30px 0 8px; }
+  #doc p, #doc li { margin: 0 0 14px; }
+  #doc li { margin-bottom: 6px; }
+  #doc ul, #doc ol { padding-left: 26px; margin: 0 0 14px; }
+  #doc a { color: var(--comment); }
+  #doc blockquote {
+    margin: 0 0 14px; padding: 2px 18px;
+    border-left: 2px solid var(--line-strong); color: var(--ink-soft);
+  }
+  #doc code {
+    font-family: var(--mono); font-size: .82em;
+    background: var(--rail-bg); border: 1px solid var(--line);
+    border-radius: 4px; padding: 1px 5px;
+  }
+  #doc pre {
+    background: var(--paper-raised); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; overflow-x: auto; margin: 0 0 16px;
+    font-size: 13px; line-height: 1.55;
+  }
+  #doc pre code { background: none; border: none; padding: 0; font-size: inherit; }
+  #doc table { border-collapse: collapse; margin: 0 0 16px; font-size: 15px; width: 100%; }
+  #doc th, #doc td { border: 1px solid var(--line); padding: 7px 12px; text-align: left; }
+  #doc th { font-family: var(--sans); font-size: 12.5px; background: var(--rail-bg); }
+  #doc hr { border: none; border-top: 1px solid var(--line); margin: 28px 0; }
+  #doc img { max-width: 100%; }
+  #doc ::selection { background: var(--comment-wash); }
+
+  /* annotation marks in the text */
+  mark.ann { background: transparent; color: inherit; border-radius: 2px; cursor: pointer; transition: background .15s; }
+  mark.ann-comment { background: var(--comment-wash); box-shadow: inset 0 -2px 0 var(--comment); }
+  mark.ann-suggest { background: var(--suggest-wash); box-shadow: inset 0 -2px 0 var(--suggest); }
+  mark.ann-delete  { background: var(--pencil-wash); text-decoration: line-through;
+                     text-decoration-color: var(--pencil); text-decoration-thickness: 2px; }
+  mark.ann.active-comment { background: color-mix(in srgb, var(--comment) 26%, transparent); }
+  mark.ann.active-suggest { background: color-mix(in srgb, var(--suggest) 26%, transparent); }
+  mark.ann.active-delete  { background: color-mix(in srgb, var(--pencil) 26%, transparent); }
+
+  /* ── Annotation rail ────────────────────────────────────── */
+  .rail { position: relative; padding-top: 40px; }
+  .rail-empty {
+    position: sticky; top: 96px;
+    border: 1px dashed var(--line-strong); border-radius: 12px;
+    padding: 18px; font-size: 13px; color: var(--ink-faint); line-height: 1.6;
+  }
+  .rail-empty kbd {
+    font-family: var(--mono); font-size: 11px; border: 1px solid var(--line-strong);
+    border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--ink-soft);
+  }
+  .card {
+    position: absolute; left: 0; right: 12px;
+    background: var(--paper-raised); border: 1px solid var(--line);
+    border-left-width: 3px; border-radius: 10px;
+    padding: 10px 12px; box-shadow: var(--shadow);
+    font-size: 13px; transition: top .18s ease;
+  }
+  .card[data-type="comment"] { border-left-color: var(--comment); }
+  .card[data-type="suggest"] { border-left-color: var(--suggest); }
+  .card[data-type="delete"]  { border-left-color: var(--pencil); }
+  .card.active { border-color: var(--line-strong); transform: translateX(-6px); }
+  .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .card-kind { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .card[data-type="comment"] .card-kind { color: var(--comment); }
+  .card[data-type="suggest"] .card-kind { color: var(--suggest); }
+  .card[data-type="delete"]  .card-kind { color: var(--pencil); }
+  .card-head .spacer { flex: 1; }
+  .card-x { color: var(--ink-faint); font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 5px; }
+  .card-x:hover { color: var(--pencil); background: var(--pencil-wash); }
+  .card-quote {
+    font-family: var(--serif); font-style: italic; color: var(--ink-soft);
+    border-left: 2px solid var(--line-strong); padding-left: 8px; margin-bottom: 8px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .card textarea {
+    width: 100%; resize: vertical; min-height: 54px;
+    background: var(--paper); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 7px;
+    padding: 7px 9px; font-family: var(--sans); font-size: 13px; line-height: 1.5;
+  }
+  .card label { display: block; font-size: 11px; color: var(--ink-faint); margin: 6px 0 3px; }
+  .card-body-text { white-space: pre-wrap; }
+  .card-actions { display: flex; gap: 8px; margin-top: 8px; justify-content: flex-end; }
+  .btn-sm { font-size: 12px; padding: 4px 12px; border-radius: 7px; border: 1px solid var(--line-strong); }
+  .btn-sm.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .btn-sm:hover { border-color: var(--ink-soft); }
+  .card-edit-hint { color: var(--ink-faint); font-size: 11px; margin-top: 6px; }
+  .card .replacement {
+    font-family: var(--mono); font-size: 12px; white-space: pre-wrap;
+    background: var(--suggest-wash); border-radius: 6px; padding: 6px 8px; margin-top: 4px;
+  }
+
+  /* ── Selection toolbar ──────────────────────────────────── */
+  #seltool {
+    position: absolute; z-index: 60; display: none;
+    background: var(--ink); color: var(--paper);
+    border-radius: 10px; box-shadow: var(--shadow);
+    padding: 4px; gap: 2px;
+  }
+  #seltool.show { display: flex; animation: pop .14s ease; }
+  @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.97); } }
+  #seltool button {
+    color: var(--paper); font-size: 12.5px; font-weight: 500;
+    padding: 6px 11px; border-radius: 7px; display: flex; gap: 6px; align-items: center;
+    white-space: nowrap;
+  }
+  #seltool button:hover { background: rgba(255,255,255,.14); }
+  #seltool .swatch { width: 8px; height: 8px; border-radius: 50%; }
+
+  /* ── Footer decision bar ────────────────────────────────── */
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    border-top: 1px solid var(--line);
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
+    backdrop-filter: blur(12px);
+  }
+  .foot-inner {
+    max-width: 1000px; margin: 0 auto; padding: 12px 24px;
+    display: flex; gap: 14px; align-items: center;
+  }
+  .foot-inner textarea {
+    flex: 1; resize: none; height: 40px; max-height: 120px;
+    background: var(--paper-raised); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 9px 12px; font-family: var(--sans); font-size: 13.5px;
+  }
+  .count-pill {
+    font-family: var(--mono); font-size: 12px; color: var(--ink-soft);
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; white-space: nowrap;
+  }
+  .count-pill b { color: var(--pencil); }
+  .btn {
+    font-size: 14px; font-weight: 600; padding: 10px 18px; border-radius: 10px;
+    white-space: nowrap; border: 1px solid transparent;
+  }
+  .btn-deny { color: var(--pencil); border-color: color-mix(in srgb, var(--pencil) 45%, transparent); }
+  .btn-deny:hover:not(:disabled) { background: var(--pencil-wash); }
+  .btn-deny:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-approve { background: var(--suggest); color: #fff; }
+  .btn-approve:hover { filter: brightness(1.07); }
+  .key-hint { font-family: var(--mono); font-size: 10.5px; opacity: .65; margin-left: 6px; }
+
+  /* ── Overlays ───────────────────────────────────────────── */
+  .overlay {
+    position: fixed; inset: 0; z-index: 100; display: none;
+    align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--paper) 82%, transparent);
+    backdrop-filter: blur(8px);
+  }
+  .overlay.show { display: flex; }
+  .overlay-card {
+    background: var(--paper-raised); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: var(--shadow); padding: 34px 40px; max-width: 460px; text-align: center;
+  }
+  .overlay-card h2 { font-family: var(--serif); font-size: 24px; margin: 14px 0 8px; }
+  .overlay-card p { color: var(--ink-soft); font-size: 14px; margin: 0 0 4px; }
+  .seal {
+    width: 52px; height: 52px; border-radius: 50%; margin: 0 auto;
+    display: flex; align-items: center; justify-content: center; font-size: 24px; color: #fff;
+  }
+  .seal.ok { background: var(--suggest); }
+  .seal.deny { background: var(--pencil); }
+  .seal.skip { background: var(--ink-faint); }
+  #help .overlay-card { text-align: left; }
+  #help table { border-collapse: collapse; margin-top: 12px; }
+  #help td { padding: 5px 16px 5px 0; font-size: 13.5px; color: var(--ink-soft); }
+  #help kbd {
+    font-family: var(--mono); font-size: 12px; color: var(--ink);
+    border: 1px solid var(--line-strong); border-bottom-width: 2px;
+    border-radius: 5px; padding: 1px 7px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="wordmark"><span class="nib">✎</span>Plannotate</span>
+  <span class="crumb" id="crumb"></span>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn" title="Switch theme (t)">◐</button>
+  <button class="icon-btn" id="help-btn" title="Keyboard shortcuts (?)">?</button>
+  <button class="skip-btn" id="skip-btn" title="Close without a decision"></button>
+</header>
+
+<div class="main">
+  <nav class="outline"><div class="outline-inner"><h4>Outline</h4><div id="toc"></div></div></nav>
+
+  <div class="doc-col">
+    <div class="doc-meta" id="doc-meta"></div>
+    <div class="doc-frame"><article id="doc"></article></div>
+  </div>
+
+  <aside class="rail" id="rail">
+    <div class="rail-empty" id="rail-empty">
+      <strong>No marks yet.</strong><br><br>
+      Select any passage in the document to
+      <span style="color:var(--comment)">comment</span>,
+      <span style="color:var(--suggest)">suggest an edit</span>, or mark it for
+      <span style="color:var(--pencil)">deletion</span>.<br><br>
+      Press <kbd>?</kbd> for shortcuts.
+    </div>
+  </aside>
+</div>
+
+<div id="seltool" role="toolbar" aria-label="Annotate selection">
+  <button data-act="comment"><span class="swatch" style="background:var(--comment)"></span>Comment</button>
+  <button data-act="suggest"><span class="swatch" style="background:var(--suggest)"></span>Suggest edit</button>
+  <button data-act="delete"><span class="swatch" style="background:var(--pencil)"></span>Delete</button>
+</div>
+
+<footer>
+  <div class="foot-inner">
+    <textarea id="overall" rows="1" placeholder="Overall notes (optional) — sent with either decision"></textarea>
+    <span class="count-pill" id="count-pill">0 marks</span>
+    <button class="btn btn-deny" id="deny-btn" disabled>Request changes<span class="key-hint">R</span></button>
+    <button class="btn btn-approve" id="approve-btn">Approve<span class="key-hint">A</span></button>
+  </div>
+</footer>
+
+<div class="overlay" id="done">
+  <div class="overlay-card">
+    <div class="seal ok" id="done-seal">✓</div>
+    <h2 id="done-title"></h2>
+    <p id="done-sub"></p>
+    <p style="margin-top:14px; font-size:12.5px; color:var(--ink-faint)">You can close this tab.</p>
+  </div>
+</div>
+
+<div class="overlay" id="help">
+  <div class="overlay-card">
+    <h2 style="margin-top:0">Keyboard shortcuts</h2>
+    <table>
+      <tr><td><kbd>A</kbd></td><td>Approve the plan</td></tr>
+      <tr><td><kbd>R</kbd></td><td>Request changes</td></tr>
+      <tr><td><kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd></td><td>Save the annotation you're writing</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Cancel annotation / close this panel</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Switch light / dark theme</td></tr>
+      <tr><td><kbd>?</kbd></td><td>Show this panel</td></tr>
+    </table>
+    <div class="card-actions" style="margin-top:18px"><button class="btn-sm" onclick="document.getElementById('help').classList.remove('show')">Close</button></div>
+  </div>
+</div>
+
+<script>/*__MARKED__*/</script>
+<script>
+"use strict";
+const DATA = "__PAYLOAD__";
+
+/* ── Theme (cookie: ports change every session, localStorage won't persist) ── */
+const getCookie = (k) => document.cookie.split("; ").find(c => c.startsWith(k + "="))?.split("=")[1];
+const setTheme = (t) => {
+  document.documentElement.dataset.theme = t;
+  document.cookie = `plannotate_theme=${t};path=/;max-age=31536000;SameSite=Lax`;
+};
+setTheme(getCookie("plannotate_theme") ||
+  (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+
+/* ── Render document ───────────────────────────────────────────────────────── */
+const esc = (s) => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+marked.use({ renderer: { html: (t) => esc(typeof t === "string" ? t : (t.raw || "")) } });
+const doc = document.getElementById("doc");
+doc.innerHTML = marked.parse(DATA.plan);
+
+const title = doc.querySelector("h1")?.textContent || DATA.source || "Untitled plan";
+document.title = `${title} — Plannotate`;
+
+const words = DATA.plan.trim().split(/\s+/).length;
+document.getElementById("crumb").innerHTML =
+  `<b>${esc(DATA.project || "")}</b> · ${DATA.mode === "hook" ? "plan review" : "annotate"}`;
+document.getElementById("doc-meta").innerHTML =
+  `<span>${new Date(DATA.startedAt).toLocaleString([], {dateStyle:"medium", timeStyle:"short"})}</span>` +
+  `<span>${words.toLocaleString()} words</span><span>~${Math.max(1, Math.round(words/220))} min read</span>` +
+  (DATA.mode !== "hook" ? `<span>${esc(DATA.source)}</span>` : "");
+
+document.getElementById("skip-btn").textContent =
+  DATA.mode === "hook" ? "Skip → normal dialog" : "Close without feedback";
+
+/* ── Outline ───────────────────────────────────────────────────────────────── */
+const toc = document.getElementById("toc");
+const headings = [...doc.querySelectorAll("h1,h2,h3")];
+headings.forEach((h, i) => {
+  h.id = h.id || `s-${i}`;
+  const a = document.createElement("a");
+  a.href = `#${h.id}`;
+  a.className = `lvl-${h.tagName[1]}`;
+  a.dataset.h = h.id;
+  a.innerHTML = `<span class="dot"></span><span>${esc(h.textContent)}</span>`;
+  toc.appendChild(a);
+});
+
+/* ── Annotation state ──────────────────────────────────────────────────────── */
+let annotations = [];   // {id, type, text, body, replacement, el(card)}
+let seq = 0;
+const rail = document.getElementById("rail");
+const railEmpty = document.getElementById("rail-empty");
+const KIND = { comment: "Comment", suggest: "Suggest", delete: "Delete" };
+
+/* ── Selection toolbar ─────────────────────────────────────────────────────── */
+const seltool = document.getElementById("seltool");
+let pendingRange = null;
+
+function maybeShowToolbar() {
+  const sel = getSelection();
+  if (sel.isCollapsed || !sel.rangeCount) return hideToolbar();
+  const range = sel.getRangeAt(0);
+  if (!doc.contains(range.commonAncestorContainer)) return hideToolbar();
+  if (!range.toString().trim()) return hideToolbar();
+  pendingRange = range.cloneRange();
+  const r = range.getBoundingClientRect();
+  seltool.classList.add("show");
+  const tw = seltool.offsetWidth;
+  seltool.style.left = Math.max(8, Math.min(innerWidth - tw - 8, r.left + r.width/2 - tw/2 + scrollX)) + "px";
+  seltool.style.top = (r.top + scrollY - seltool.offsetHeight - 10) + "px";
+}
+function hideToolbar() { seltool.classList.remove("show"); }
+
+document.addEventListener("mouseup", (e) => {
+  if (seltool.contains(e.target)) return;
+  setTimeout(maybeShowToolbar, 1);
+});
+document.addEventListener("keyup", (e) => {
+  if (e.key === "Shift" || e.key.startsWith("Arrow")) maybeShowToolbar();
+});
+
+seltool.addEventListener("mousedown", (e) => e.preventDefault()); // keep selection
+seltool.querySelectorAll("button").forEach(b =>
+  b.addEventListener("click", () => { createAnnotation(b.dataset.act); }));
+
+/* ── Create / render annotations ───────────────────────────────────────────── */
+function createAnnotation(type) {
+  if (!pendingRange) return;
+  const id = `a${++seq}`;
+  const text = pendingRange.toString();
+  wrapRange(pendingRange, id, type);
+  getSelection().removeAllRanges();
+  hideToolbar();
+  const ann = { id, type, text, body: "", replacement: type === "suggest" ? text : "" };
+  annotations.push(ann);
+  renderCard(ann, true);
+  layoutRail();
+  refreshChrome();
+}
+
+function wrapRange(range, id, type) {
+  // Split boundary text nodes (end first so start offsets stay valid).
+  if (range.endContainer.nodeType === 3 && range.endOffset < range.endContainer.length)
+    range.endContainer.splitText(range.endOffset);
+  if (range.startContainer.nodeType === 3 && range.startOffset > 0)
+    range.setStart(range.startContainer.splitText(range.startOffset), 0);
+  const nodes = [];
+  const walker = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = walker.nextNode())) {
+    if (!n.length) continue;
+    try {
+      if (range.comparePoint(n, 0) >= 0 && range.comparePoint(n, n.length) <= 0) nodes.push(n);
+    } catch { /* node not comparable */ }
+  }
+  for (const node of nodes) {
+    const m = document.createElement("mark");
+    m.className = `ann ann-${type}`;
+    m.dataset.ann = id;
+    node.parentNode.replaceChild(m, node);
+    m.appendChild(node);
+    m.addEventListener("click", () => focusAnnotation(id, true));
+  }
+}
+
+function unwrap(id) {
+  doc.querySelectorAll(`mark[data-ann="${id}"]`).forEach(m => {
+    while (m.firstChild) m.parentNode.insertBefore(m.firstChild, m);
+    m.remove();
+  });
+  doc.normalize();
+}
+
+function renderCard(ann, editing) {
+  ann.el?.remove();
+  const card = document.createElement("div");
+  card.className = "card";
+  card.dataset.type = ann.type;
+  card.dataset.id = ann.id;
+  const quote = esc(ann.text.trim());
+
+  let body;
+  if (editing) {
+    body = ann.type === "suggest"
+      ? `<label>Replace with</label><textarea class="t-repl">${esc(ann.replacement)}</textarea>
+         <label>Why (optional)</label><textarea class="t-body" style="min-height:34px">${esc(ann.body)}</textarea>`
+      : `<textarea class="t-body" placeholder="${ann.type === "delete" ? "Why remove this? (optional)" : "Write your comment…"}">${esc(ann.body)}</textarea>`;
+    body += `<div class="card-actions">
+               <button class="btn-sm act-cancel">Cancel</button>
+               <button class="btn-sm primary act-save">Save</button>
+             </div>
+             <div class="card-edit-hint">⌘⏎ to save · Esc to cancel</div>`;
+  } else {
+    body = ann.type === "suggest"
+      ? `${ann.body ? `<div class="card-body-text">${esc(ann.body)}</div>` : ""}
+         <label>Replace with</label><div class="replacement">${esc(ann.replacement)}</div>`
+      : `<div class="card-body-text">${esc(ann.body) || '<span style="color:var(--ink-faint)">No note</span>'}</div>`;
+  }
+
+  card.innerHTML = `
+    <div class="card-head">
+      <span class="card-kind">${KIND[ann.type]}</span><span class="spacer"></span>
+      <button class="card-x" title="Remove this mark">✕</button>
+    </div>
+    <div class="card-quote">“${quote}”</div>${body}`;
+
+  card.querySelector(".card-x").addEventListener("click", (e) => {
+    e.stopPropagation(); removeAnnotation(ann.id);
+  });
+  card.addEventListener("click", () => focusAnnotation(ann.id, false));
+
+  if (editing) {
+    const save = () => {
+      ann.body = card.querySelector(".t-body")?.value.trim() || "";
+      if (ann.type === "suggest") ann.replacement = card.querySelector(".t-repl")?.value ?? "";
+      if (ann.type === "comment" && !ann.body) return removeAnnotation(ann.id);
+      renderCard(ann, false); layoutRail(); refreshChrome();
+    };
+    card.querySelector(".act-save").addEventListener("click", (e) => { e.stopPropagation(); save(); });
+    card.querySelector(".act-cancel").addEventListener("click", (e) => { e.stopPropagation(); removeAnnotation(ann.id); });
+    card.querySelectorAll("textarea").forEach(t => {
+      t.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); save(); }
+        if (e.key === "Escape") { e.preventDefault(); removeAnnotation(ann.id); }
+        e.stopPropagation();
+      });
+      t.addEventListener("input", layoutRail);
+    });
+  } else {
+    card.addEventListener("dblclick", () => { renderCard(ann, true); layoutRail(); });
+  }
+
+  ann.el = card;
+  rail.appendChild(card);
+  if (editing) requestAnimationFrame(() => card.querySelector("textarea")?.focus());
+}
+
+function removeAnnotation(id) {
+  const i = annotations.findIndex(a => a.id === id);
+  if (i === -1) return;
+  annotations[i].el?.remove();
+  unwrap(id);
+  annotations.splice(i, 1);
+  layoutRail(); refreshChrome();
+}
+
+function focusAnnotation(id, scrollCard) {
+  annotations.forEach(a => {
+    a.el?.classList.toggle("active", a.id === id);
+    doc.querySelectorAll(`mark[data-ann="${a.id}"]`).forEach(m =>
+      m.classList.toggle(`active-${a.type}`, a.id === id));
+  });
+  const a = annotations.find(x => x.id === id);
+  if (a?.el && scrollCard) a.el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (a && !scrollCard)
+    doc.querySelector(`mark[data-ann="${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+/* ── Rail layout: align cards with their marks, resolve collisions ─────────── */
+function layoutRail() {
+  railEmpty.style.display = annotations.length ? "none" : "";
+  const railTop = rail.getBoundingClientRect().top;
+  const items = annotations
+    .map(a => {
+      const m = doc.querySelector(`mark[data-ann="${a.id}"]`);
+      return m && a.el ? { a, want: m.getBoundingClientRect().top - railTop } : null;
+    })
+    .filter(Boolean)
+    .sort((x, y) => x.want - y.want);
+  let cursor = 0;
+  for (const it of items) {
+    const top = Math.max(it.want, cursor);
+    it.a.el.style.top = top + "px";
+    cursor = top + it.a.el.offsetHeight + 10;
+  }
+  rail.style.minHeight = cursor + 40 + "px";
+  /* outline dots */
+  const markedSections = new Set(annotations.map(a => {
+    const m = doc.querySelector(`mark[data-ann="${a.id}"]`);
+    if (!m) return null;
+    let el = m;
+    while (el && el !== doc) {
+      let p = el.previousElementSibling;
+      while (p) { if (/^H[1-3]$/.test(p.tagName)) return p.id; p = p.previousElementSibling; }
+      el = el.parentElement;
+    }
+    return headings[0]?.id;
+  }).filter(Boolean));
+  toc.querySelectorAll("a").forEach(a =>
+    a.classList.toggle("marked", markedSections.has(a.dataset.h)));
+}
+addEventListener("resize", layoutRail);
+
+/* ── Footer chrome ─────────────────────────────────────────────────────────── */
+const overall = document.getElementById("overall");
+const denyBtn = document.getElementById("deny-btn");
+const approveBtn = document.getElementById("approve-btn");
+const countPill = document.getElementById("count-pill");
+
+function refreshChrome() {
+  const n = annotations.length;
+  const hasFeedback = n > 0 || overall.value.trim();
+  countPill.innerHTML = n ? `<b>${n}</b> mark${n === 1 ? "" : "s"}` : "0 marks";
+  denyBtn.disabled = !hasFeedback;
+  denyBtn.title = hasFeedback ? "" : "Add a mark or an overall note first";
+  approveBtn.firstChild.textContent = hasFeedback ? "Approve with notes" : "Approve";
+}
+overall.addEventListener("input", () => {
+  overall.style.height = "40px";
+  overall.style.height = Math.min(120, overall.scrollHeight) + "px";
+  refreshChrome();
+});
+refreshChrome();
+
+/* ── Feedback serialization ────────────────────────────────────────────────── */
+const q = (s) => s.trim().split("\n").map(l => "> " + l).join("\n");
+function serializeFeedback() {
+  const parts = [];
+  if (annotations.length) {
+    parts.push(`## Annotations (${annotations.length})`);
+    annotations.forEach((a, i) => {
+      const n = i + 1;
+      if (a.type === "comment")
+        parts.push(`### ${n} · Comment\n${q(a.text)}\n\n${a.body}`);
+      else if (a.type === "suggest")
+        parts.push(`### ${n} · Suggested change\n${q(a.text)}\n\nReplace with:\n${q(a.replacement || "(remove)")}${a.body ? `\n\nNote: ${a.body}` : ""}`);
+      else
+        parts.push(`### ${n} · Delete\n${q(a.text)}${a.body ? `\n\nReason: ${a.body}` : ""}`);
+    });
+  }
+  if (overall.value.trim())
+    parts.push(`## Overall notes\n\n${overall.value.trim()}`);
+  return parts.join("\n\n");
+}
+
+/* ── Decisions ─────────────────────────────────────────────────────────────── */
+let decided = false;
+async function decide(action) {
+  if (decided) return;
+  decided = true;
+  hideToolbar();
+  try {
+    await fetch("/api/decision", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, feedback: action === "dismiss" ? "" : serializeFeedback() }),
+    });
+  } catch { /* server may already be gone */ }
+  const seal = document.getElementById("done-seal");
+  const t = document.getElementById("done-title");
+  const sub = document.getElementById("done-sub");
+  if (action === "approve") {
+    seal.className = "seal ok"; seal.textContent = "✓";
+    t.textContent = annotations.length || overall.value.trim() ? "Approved with notes" : "Plan approved";
+    sub.textContent = "Claude is proceeding with implementation.";
+  } else if (action === "deny") {
+    seal.className = "seal deny"; seal.textContent = "✎";
+    t.textContent = "Changes requested";
+    sub.textContent = `Your ${annotations.length} mark${annotations.length === 1 ? "" : "s"} were sent back to Claude for revision.`;
+  } else {
+    seal.className = "seal skip"; seal.textContent = "→";
+    t.textContent = "Review skipped";
+    sub.textContent = DATA.mode === "hook"
+      ? "Claude Code will show its normal approval dialog."
+      : "No feedback was sent.";
+  }
+  document.getElementById("done").classList.add("show");
+  setTimeout(() => window.close(), 1600);
+}
+
+approveBtn.addEventListener("click", () => decide("approve"));
+denyBtn.addEventListener("click", () => decide("deny"));
+document.getElementById("skip-btn").addEventListener("click", () => decide("dismiss"));
+document.getElementById("theme-btn").addEventListener("click", () =>
+  setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+document.getElementById("help-btn").addEventListener("click", () =>
+  document.getElementById("help").classList.toggle("show"));
+
+/* ── Global shortcuts ──────────────────────────────────────────────────────── */
+document.addEventListener("keydown", (e) => {
+  const typing = /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName);
+  if (e.key === "Escape") {
+    document.getElementById("help").classList.remove("show");
+    hideToolbar();
+    return;
+  }
+  if (typing || decided || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "a" || e.key === "A") decide("approve");
+  else if ((e.key === "r" || e.key === "R") && !denyBtn.disabled) decide("deny");
+  else if (e.key === "t" || e.key === "T") document.getElementById("theme-btn").click();
+  else if (e.key === "?") document.getElementById("help").classList.toggle("show");
+});
+
+layoutRail();
+</script>
+</body>
+</html>

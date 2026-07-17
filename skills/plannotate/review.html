@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plannotate — code review</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23C0392B'/%3E%3Ctext x='12' y='17' text-anchor='middle' font-size='14' fill='white'%3E✎%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --paper: #FBFAF7;
+    --paper-raised: #FFFFFF;
+    --rail-bg: #F3F1EC;
+    --ink: #1A1C21;
+    --ink-soft: #5A5E68;
+    --ink-faint: #9A9DA6;
+    --line: #E4E1D9;
+    --line-strong: #CFCCC2;
+    --pencil: #C0392B;
+    --pencil-wash: #C0392B14;
+    --comment: #3056C8;
+    --comment-wash: #3056C81A;
+    --suggest: #2E7D4F;
+    --suggest-wash: #2E7D4F1A;
+    --add-bg: #2E7D4F14;
+    --add-no: #2E7D4F2E;
+    --del-bg: #C0392B12;
+    --del-no: #C0392B26;
+    --hunk-bg: #F3F1EC;
+    --shadow: 0 1px 2px rgba(20,20,24,.05), 0 8px 24px rgba(20,20,24,.08);
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  html[data-theme="dark"] {
+    --paper: #16181D;
+    --paper-raised: #1D2026;
+    --rail-bg: #131519;
+    --ink: #E9E7E1;
+    --ink-soft: #A9ACB4;
+    --ink-faint: #6D7078;
+    --line: #2A2D35;
+    --line-strong: #3A3E48;
+    --pencil: #E05A4A;
+    --pencil-wash: #E05A4A1F;
+    --comment: #7C97F2;
+    --comment-wash: #7C97F226;
+    --suggest: #5CB884;
+    --suggest-wash: #5CB88426;
+    --add-bg: #5CB88418;
+    --add-no: #5CB88430;
+    --del-bg: #E05A4A15;
+    --del-no: #E05A4A2B;
+    --hunk-bg: #1A1D23;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.45);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--paper); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  button:focus-visible, textarea:focus-visible { outline: 2px solid var(--comment); outline-offset: 2px; }
+
+  header {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 20px;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+  }
+  .wordmark { font-family: var(--serif); font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .wordmark .nib { width: 22px; height: 22px; border-radius: 6px; background: var(--pencil); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-family: var(--sans); }
+  .crumb { color: var(--ink-faint); font-size: 13px; font-family: var(--mono); }
+  .crumb b { color: var(--ink-soft); font-weight: 500; }
+  header .spacer { flex: 1; }
+  .icon-btn { width: 30px; height: 30px; border-radius: 8px; font-size: 15px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-soft); border: 1px solid transparent; }
+  .icon-btn:hover { background: var(--rail-bg); border-color: var(--line); }
+  .skip-btn { font-size: 13px; color: var(--ink-faint); padding: 6px 10px; border-radius: 8px; }
+  .skip-btn:hover { color: var(--ink-soft); background: var(--rail-bg); }
+
+  .main { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 0 28px; max-width: 1480px; margin: 0 auto; padding: 24px 24px 140px; }
+  @media (max-width: 900px) { .main { grid-template-columns: minmax(0,1fr); } .files { display: none; } }
+
+  /* ── File sidebar ───────────────────────────────────────── */
+  .files-inner { position: sticky; top: 72px; max-height: calc(100vh - 200px); overflow-y: auto; }
+  .files h4 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); }
+  .files a {
+    display: flex; align-items: center; gap: 7px;
+    padding: 5px 8px; margin-left: -8px; border-radius: 6px;
+    color: var(--ink-soft); text-decoration: none; font-size: 12.5px; font-family: var(--mono); line-height: 1.4;
+  }
+  .files a:hover { background: var(--rail-bg); color: var(--ink); }
+  .files .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+  .files .stat { flex: none; font-size: 11px; }
+  .files .stat .plus { color: var(--suggest); }
+  .files .stat .minus { color: var(--pencil); }
+  .files .cdot { flex: none; min-width: 16px; height: 16px; border-radius: 8px; background: var(--comment); color: #fff; font-size: 10px; font-weight: 600; font-family: var(--sans); display: none; align-items: center; justify-content: center; padding: 0 4px; }
+  .files a.commented .cdot { display: inline-flex; }
+
+  /* ── Diff ───────────────────────────────────────────────── */
+  .file-card { background: var(--paper-raised); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 22px; overflow: hidden; scroll-margin-top: 72px; }
+  .file-head {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 16px; border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--rail-bg) 55%, var(--paper-raised));
+    position: sticky; top: 51px; z-index: 10;
+  }
+  .file-head .path { font-family: var(--mono); font-size: 13px; font-weight: 600; }
+  .file-head .badge { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; border-radius: 5px; padding: 2px 7px; }
+  .badge.added { color: var(--suggest); background: var(--suggest-wash); }
+  .badge.deleted { color: var(--pencil); background: var(--pencil-wash); }
+  .badge.renamed { color: var(--comment); background: var(--comment-wash); }
+  .file-head .stat { font-family: var(--mono); font-size: 12px; margin-left: auto; }
+  .file-head .stat .plus { color: var(--suggest); }
+  .file-head .stat .minus { color: var(--pencil); }
+
+  table.diff { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12.5px; line-height: 1.75; }
+  .diff td { padding: 0; vertical-align: top; }
+  .diff .no {
+    width: 44px; min-width: 44px; text-align: right; padding: 0 8px;
+    color: var(--ink-faint); font-size: 11px; user-select: none;
+    border-right: 1px solid var(--line);
+  }
+  .diff .code { padding: 0 12px; white-space: pre-wrap; word-break: break-all; width: 100%; position: relative; }
+  .diff tr.add .code { background: var(--add-bg); }
+  .diff tr.add .no { background: var(--add-no); }
+  .diff tr.del .code { background: var(--del-bg); }
+  .diff tr.del .no { background: var(--del-no); }
+  .diff tr.hunk td { background: var(--hunk-bg); color: var(--ink-faint); font-size: 11px; padding: 3px 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .diff .sign { display: inline-block; width: 12px; user-select: none; color: var(--ink-faint); }
+  tr.add .sign { color: var(--suggest); }
+  tr.del .sign { color: var(--pencil); }
+
+  .diff tr.codeline:hover .code { box-shadow: inset 2px 0 0 var(--comment); }
+  .addc {
+    position: absolute; left: -1px; top: 50%; transform: translateY(-50%);
+    width: 18px; height: 18px; border-radius: 5px;
+    background: var(--comment); color: #fff; font-size: 13px; line-height: 1;
+    display: none; align-items: center; justify-content: center;
+    box-shadow: var(--shadow);
+  }
+  .diff tr.codeline:hover .addc { display: inline-flex; }
+  .diff tr.commented .code { box-shadow: inset 2px 0 0 var(--comment); }
+
+  /* inline comment rows */
+  tr.crow td { padding: 0; }
+  .cbox { margin: 6px 14px 10px 58px; max-width: 760px; font-family: var(--sans); }
+  .ccard {
+    background: var(--paper); border: 1px solid var(--line); border-left: 3px solid var(--comment);
+    border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); font-size: 13px;
+  }
+  .ccard .chead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .ccard .ckind { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--comment); }
+  .ccard .spacer { flex: 1; }
+  .ccard .cx { color: var(--ink-faint); font-size: 14px; line-height: 1; padding: 2px 4px; border-radius: 5px; }
+  .ccard .cx:hover { color: var(--pencil); background: var(--pencil-wash); }
+  .ccard textarea {
+    width: 100%; resize: vertical; min-height: 52px;
+    background: var(--paper-raised); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 7px;
+    padding: 7px 9px; font-family: var(--sans); font-size: 13px; line-height: 1.5;
+  }
+  .ccard textarea.sugg { font-family: var(--mono); font-size: 12px; }
+  .ccard label.toggle { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink-soft); margin-top: 8px; cursor: pointer; }
+  .ccard .cactions { display: flex; gap: 8px; margin-top: 8px; justify-content: flex-end; }
+  .btn-sm { font-size: 12px; padding: 4px 12px; border-radius: 7px; border: 1px solid var(--line-strong); }
+  .btn-sm.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .btn-sm:hover { border-color: var(--ink-soft); }
+  .ccard .cbody { white-space: pre-wrap; }
+  .ccard .csugg { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; background: var(--suggest-wash); border-radius: 6px; padding: 6px 8px; margin-top: 6px; }
+  .ccard .csugg-label { font-size: 11px; color: var(--ink-faint); margin-top: 8px; }
+  .ccard .hint { color: var(--ink-faint); font-size: 11px; margin-top: 6px; }
+
+  /* ── Footer ─────────────────────────────────────────────── */
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    border-top: 1px solid var(--line);
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
+    backdrop-filter: blur(12px);
+  }
+  .foot-inner { max-width: 1000px; margin: 0 auto; padding: 12px 24px; display: flex; gap: 14px; align-items: center; }
+  .foot-inner textarea {
+    flex: 1; resize: none; height: 40px; max-height: 120px;
+    background: var(--paper-raised); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 9px 12px; font-family: var(--sans); font-size: 13.5px;
+  }
+  .count-pill { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; white-space: nowrap; }
+  .count-pill b { color: var(--comment); }
+  .btn { font-size: 14px; font-weight: 600; padding: 10px 18px; border-radius: 10px; white-space: nowrap; border: 1px solid transparent; }
+  .btn-deny { color: var(--pencil); border-color: color-mix(in srgb, var(--pencil) 45%, transparent); }
+  .btn-deny:hover:not(:disabled) { background: var(--pencil-wash); }
+  .btn-deny:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-approve { background: var(--suggest); color: #fff; }
+  .btn-approve:hover { filter: brightness(1.07); }
+  .key-hint { font-family: var(--mono); font-size: 10.5px; opacity: .65; margin-left: 6px; }
+
+  .overlay { position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center; background: color-mix(in srgb, var(--paper) 82%, transparent); backdrop-filter: blur(8px); }
+  .overlay.show { display: flex; }
+  .overlay-card { background: var(--paper-raised); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 34px 40px; max-width: 460px; text-align: center; }
+  .overlay-card h2 { font-family: var(--serif); font-size: 24px; margin: 14px 0 8px; }
+  .overlay-card p { color: var(--ink-soft); font-size: 14px; margin: 0 0 4px; }
+  .seal { width: 52px; height: 52px; border-radius: 50%; margin: 0 auto; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #fff; }
+  .seal.ok { background: var(--suggest); }
+  .seal.deny { background: var(--pencil); }
+  .seal.skip { background: var(--ink-faint); }
+  #help .overlay-card { text-align: left; }
+  #help table { border-collapse: collapse; margin-top: 12px; }
+  #help td { padding: 5px 16px 5px 0; font-size: 13.5px; color: var(--ink-soft); }
+  #help kbd { font-family: var(--mono); font-size: 12px; color: var(--ink); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 5px; padding: 1px 7px; }
+
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="wordmark"><span class="nib">✎</span>Plannotate</span>
+  <span class="crumb" id="crumb"></span>
+  <span class="spacer"></span>
+  <button class="icon-btn" id="theme-btn" title="Switch theme (t)">◐</button>
+  <button class="icon-btn" id="help-btn" title="Keyboard shortcuts (?)">?</button>
+  <button class="skip-btn" id="skip-btn" title="Close without a decision">Close without feedback</button>
+</header>
+
+<div class="main">
+  <nav class="files"><div class="files-inner"><h4 id="files-title">Files</h4><div id="filelist"></div></div></nav>
+  <div id="diffs"></div>
+</div>
+
+<footer>
+  <div class="foot-inner">
+    <textarea id="overall" rows="1" placeholder="Overall notes (optional) — sent with either decision"></textarea>
+    <span class="count-pill" id="count-pill">0 comments</span>
+    <button class="btn btn-deny" id="deny-btn" disabled>Request changes<span class="key-hint">R</span></button>
+    <button class="btn btn-approve" id="approve-btn">Approve<span class="key-hint">A</span></button>
+  </div>
+</footer>
+
+<div class="overlay" id="done">
+  <div class="overlay-card">
+    <div class="seal ok" id="done-seal">✓</div>
+    <h2 id="done-title"></h2>
+    <p id="done-sub"></p>
+    <p style="margin-top:14px; font-size:12.5px; color:var(--ink-faint)">You can close this tab.</p>
+  </div>
+</div>
+
+<div class="overlay" id="help">
+  <div class="overlay-card">
+    <h2 style="margin-top:0">Keyboard shortcuts</h2>
+    <table>
+      <tr><td><kbd>A</kbd></td><td>Approve the changes</td></tr>
+      <tr><td><kbd>R</kbd></td><td>Request changes</td></tr>
+      <tr><td><kbd>⌘/Ctrl</kbd> + <kbd>Enter</kbd></td><td>Save the comment you're writing</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Cancel comment / close this panel</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Switch light / dark theme</td></tr>
+      <tr><td><kbd>?</kbd></td><td>Show this panel</td></tr>
+    </table>
+    <div class="cactions" style="margin-top:18px; display:flex; justify-content:flex-end"><button class="btn-sm" onclick="document.getElementById('help').classList.remove('show')">Close</button></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const DATA = "__PAYLOAD__";
+
+/* ── Theme ─────────────────────────────────────────────────────────────────── */
+const getCookie = (k) => document.cookie.split("; ").find(c => c.startsWith(k + "="))?.split("=")[1];
+const setTheme = (t) => {
+  document.documentElement.dataset.theme = t;
+  document.cookie = `plannotate_theme=${t};path=/;max-age=31536000;SameSite=Lax`;
+};
+setTheme(getCookie("plannotate_theme") ||
+  (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+
+const esc = (s) => s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+/* ── Diff parsing ──────────────────────────────────────────────────────────── */
+function parseDiff(text) {
+  const files = [];
+  const chunks = text.split(/^diff --git /m).filter(c => c.trim());
+  for (const chunk of chunks) {
+    const lines = chunk.split("\n");
+    const m = lines[0].match(/a\/(.*?) b\/(.*)$/);
+    let oldPath = m ? m[1] : lines[0], newPath = m ? m[2] : lines[0];
+    const file = { oldPath, newPath, status: "modified", binary: false, hunks: [], adds: 0, dels: 0 };
+    let i = 1, cur = null, oldNo = 0, newNo = 0;
+    for (; i < lines.length; i++) {
+      const l = lines[i];
+      if (l.startsWith("new file")) file.status = "added";
+      else if (l.startsWith("deleted file")) file.status = "deleted";
+      else if (l.startsWith("rename from")) file.status = "renamed";
+      else if (l.startsWith("Binary files")) file.binary = true;
+      else if (l.startsWith("@@")) {
+        const h = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/);
+        if (!h) continue;
+        oldNo = +h[1]; newNo = +h[2];
+        cur = { header: l, rows: [] };
+        file.hunks.push(cur);
+      } else if (cur && (l[0] === "+" || l[0] === "-" || l[0] === " ")) {
+        const kind = l[0] === "+" ? "add" : l[0] === "-" ? "del" : "ctx";
+        const row = { kind, text: l.slice(1),
+          oldNo: kind === "add" ? null : oldNo++,
+          newNo: kind === "del" ? null : newNo++ };
+        if (kind === "add") file.adds++;
+        if (kind === "del") file.dels++;
+        cur.rows.push(row);
+      }
+    }
+    files.push(file);
+  }
+  return files;
+}
+
+const files = parseDiff(DATA.diff);
+document.getElementById("crumb").innerHTML =
+  `<b>${esc(DATA.project || "")}</b> · ${esc(DATA.branch || "")} · ${esc(DATA.baseLabel || "")}`;
+document.title = `Review: ${DATA.project} — Plannotate`;
+
+/* ── Render ────────────────────────────────────────────────────────────────── */
+let comments = [];   // {id, file, line, side, lineText, body, suggestion}
+let seq = 0;
+const diffs = document.getElementById("diffs");
+const filelist = document.getElementById("filelist");
+document.getElementById("files-title").textContent =
+  `Files (${files.length})`;
+
+files.forEach((f, fi) => {
+  const card = document.createElement("section");
+  card.className = "file-card";
+  card.id = `file-${fi}`;
+  const badge = f.status !== "modified" ? `<span class="badge ${f.status}">${f.status}</span>` : "";
+  const pathLabel = f.status === "renamed" ? `${f.oldPath} → ${f.newPath}` : f.newPath;
+  card.innerHTML = `<div class="file-head"><span class="path">${esc(pathLabel)}</span>${badge}
+    <span class="stat"><span class="plus">+${f.adds}</span> <span class="minus">−${f.dels}</span></span></div>`;
+
+  if (f.binary) {
+    const p = document.createElement("div");
+    p.style.cssText = "padding:14px 16px; color:var(--ink-faint); font-size:13px";
+    p.textContent = "Binary file — not shown.";
+    card.appendChild(p);
+  } else {
+    const table = document.createElement("table");
+    table.className = "diff";
+    const tb = document.createElement("tbody");
+    f.hunks.forEach(h => {
+      const hr = document.createElement("tr");
+      hr.className = "hunk";
+      hr.innerHTML = `<td colspan="3">${esc(h.header)}</td>`;
+      tb.appendChild(hr);
+      h.rows.forEach(row => {
+        const tr = document.createElement("tr");
+        tr.className = `codeline ${row.kind === "ctx" ? "" : row.kind}`;
+        const sign = row.kind === "add" ? "+" : row.kind === "del" ? "−" : "";
+        tr.innerHTML =
+          `<td class="no">${row.oldNo ?? ""}</td><td class="no">${row.newNo ?? ""}</td>` +
+          `<td class="code"><button class="addc" title="Comment on this line" aria-label="Comment on this line">+</button><span class="sign">${sign}</span>${esc(row.text)}</td>`;
+        tr.querySelector(".addc").addEventListener("click", () => openEditor(tr, f, row, fi));
+        tb.appendChild(tr);
+      });
+    });
+    table.appendChild(tb);
+    card.appendChild(table);
+  }
+  diffs.appendChild(card);
+
+  const a = document.createElement("a");
+  a.href = `#file-${fi}`;
+  a.dataset.fi = fi;
+  a.innerHTML = `<span class="fname">${esc(f.newPath)}</span><span class="cdot"></span>
+    <span class="stat"><span class="plus">+${f.adds}</span> <span class="minus">−${f.dels}</span></span>`;
+  filelist.appendChild(a);
+});
+
+/* ── Comments ──────────────────────────────────────────────────────────────── */
+function commentRow() {
+  const tr = document.createElement("tr");
+  tr.className = "crow";
+  tr.innerHTML = `<td colspan="3"><div class="cbox"></div></td>`;
+  return tr;
+}
+
+function openEditor(anchorTr, file, row, fi) {
+  if (anchorTr.nextSibling?.classList?.contains("crow") &&
+      anchorTr.nextSibling.querySelector("textarea")) return; // editor already open
+  const tr = commentRow();
+  const box = tr.querySelector(".cbox");
+  box.innerHTML = `
+    <div class="ccard">
+      <div class="chead"><span class="ckind">Comment</span><span class="spacer"></span></div>
+      <textarea class="body" placeholder="What should change here?"></textarea>
+      <label class="toggle"><input type="checkbox" class="tg"> Suggest a replacement for this line</label>
+      <textarea class="sugg" style="display:none"></textarea>
+      <div class="cactions">
+        <button class="btn-sm cancel">Cancel</button>
+        <button class="btn-sm primary save">Save</button>
+      </div>
+      <div class="hint">⌘⏎ to save · Esc to cancel</div>
+    </div>`;
+  const body = box.querySelector(".body");
+  const tg = box.querySelector(".tg");
+  const sugg = box.querySelector(".sugg");
+  tg.addEventListener("change", () => {
+    sugg.style.display = tg.checked ? "" : "none";
+    if (tg.checked && !sugg.value) sugg.value = row.text;
+    if (tg.checked) sugg.focus();
+  });
+  const close = () => tr.remove();
+  const save = () => {
+    if (!body.value.trim() && !(tg.checked && sugg.value.trim())) return close();
+    const c = {
+      id: `c${++seq}`, fi,
+      file: file.newPath, status: file.status,
+      line: row.newNo ?? row.oldNo,
+      side: row.newNo ? "new" : "old",
+      kind: row.kind, lineText: row.text,
+      body: body.value.trim(),
+      suggestion: tg.checked ? sugg.value : null,
+    };
+    comments.push(c);
+    tr.replaceWith(renderSaved(c, anchorTr));
+    anchorTr.classList.add("commented");
+    refreshChrome();
+  };
+  box.querySelector(".save").addEventListener("click", save);
+  box.querySelector(".cancel").addEventListener("click", close);
+  [body, sugg].forEach(t => t.addEventListener("keydown", e => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); save(); }
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    e.stopPropagation();
+  }));
+  anchorTr.after(tr);
+  body.focus();
+}
+
+function renderSaved(c, anchorTr) {
+  const tr = commentRow();
+  tr.dataset.cid = c.id;
+  const box = tr.querySelector(".cbox");
+  box.innerHTML = `
+    <div class="ccard">
+      <div class="chead"><span class="ckind">Comment</span>
+        <span style="font-family:var(--mono); font-size:11px; color:var(--ink-faint)">${esc(c.file)}:${c.line}${c.side === "old" ? " (removed line)" : ""}</span>
+        <span class="spacer"></span><button class="cx" title="Delete comment">✕</button></div>
+      ${c.body ? `<div class="cbody">${esc(c.body)}</div>` : ""}
+      ${c.suggestion !== null ? `<div class="csugg-label">Suggested replacement</div><div class="csugg">${esc(c.suggestion)}</div>` : ""}
+    </div>`;
+  box.querySelector(".cx").addEventListener("click", () => {
+    comments = comments.filter(x => x.id !== c.id);
+    tr.remove();
+    if (![...document.querySelectorAll(`tr[data-cid]`)].some(r => r.previousSibling === anchorTr))
+      anchorTr.classList.remove("commented");
+    refreshChrome();
+  });
+  return tr;
+}
+
+/* ── Footer chrome ─────────────────────────────────────────────────────────── */
+const overall = document.getElementById("overall");
+const denyBtn = document.getElementById("deny-btn");
+const approveBtn = document.getElementById("approve-btn");
+const countPill = document.getElementById("count-pill");
+
+function refreshChrome() {
+  const n = comments.length;
+  const hasFeedback = n > 0 || overall.value.trim();
+  countPill.innerHTML = n ? `<b>${n}</b> comment${n === 1 ? "" : "s"}` : "0 comments";
+  denyBtn.disabled = !hasFeedback;
+  denyBtn.title = hasFeedback ? "" : "Add a comment or an overall note first";
+  approveBtn.firstChild.textContent = hasFeedback ? "Approve with notes" : "Approve";
+  document.querySelectorAll("#filelist a").forEach(a => {
+    const k = comments.filter(c => c.fi === +a.dataset.fi).length;
+    a.classList.toggle("commented", k > 0);
+    a.querySelector(".cdot").textContent = k;
+  });
+}
+overall.addEventListener("input", () => {
+  overall.style.height = "40px";
+  overall.style.height = Math.min(120, overall.scrollHeight) + "px";
+  refreshChrome();
+});
+refreshChrome();
+
+/* ── Serialization ─────────────────────────────────────────────────────────── */
+function serializeFeedback() {
+  const parts = [];
+  if (comments.length) {
+    parts.push(`## Review comments (${comments.length})`);
+    comments.forEach((c, i) => {
+      const mark = c.kind === "add" ? "+" : c.kind === "del" ? "-" : " ";
+      let s = `### ${i + 1} · \`${c.file}:${c.line}\`${c.side === "old" ? " (removed line)" : ""}\n` +
+              "```\n" + mark + c.lineText + "\n```";
+      if (c.body) s += `\n\n${c.body}`;
+      if (c.suggestion !== null)
+        s += `\n\nSuggested replacement for this line:\n\`\`\`\n${c.suggestion}\n\`\`\``;
+      parts.push(s);
+    });
+  }
+  if (overall.value.trim()) parts.push(`## Overall notes\n\n${overall.value.trim()}`);
+  return parts.join("\n\n");
+}
+
+/* ── Decisions ─────────────────────────────────────────────────────────────── */
+let decided = false;
+async function decide(action) {
+  if (decided) return;
+  decided = true;
+  try {
+    await fetch("/api/decision", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, feedback: action === "dismiss" ? "" : serializeFeedback() }),
+    });
+  } catch {}
+  const seal = document.getElementById("done-seal");
+  const t = document.getElementById("done-title");
+  const sub = document.getElementById("done-sub");
+  if (action === "approve") {
+    seal.className = "seal ok"; seal.textContent = "✓";
+    t.textContent = comments.length || overall.value.trim() ? "Approved with notes" : "Changes approved";
+    sub.textContent = "Your review was sent back to Claude.";
+  } else if (action === "deny") {
+    seal.className = "seal deny"; seal.textContent = "✎";
+    t.textContent = "Changes requested";
+    sub.textContent = `Your ${comments.length} comment${comments.length === 1 ? "" : "s"} were sent back to Claude to verify and fix.`;
+  } else {
+    seal.className = "seal skip"; seal.textContent = "→";
+    t.textContent = "Review closed";
+    sub.textContent = "No feedback was sent.";
+  }
+  document.getElementById("done").classList.add("show");
+  setTimeout(() => window.close(), 1600);
+}
+
+approveBtn.addEventListener("click", () => decide("approve"));
+denyBtn.addEventListener("click", () => decide("deny"));
+document.getElementById("skip-btn").addEventListener("click", () => decide("dismiss"));
+document.getElementById("theme-btn").addEventListener("click", () =>
+  setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+document.getElementById("help-btn").addEventListener("click", () =>
+  document.getElementById("help").classList.toggle("show"));
+
+document.addEventListener("keydown", (e) => {
+  const typing = /^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName);
+  if (e.key === "Escape") { document.getElementById("help").classList.remove("show"); return; }
+  if (typing || decided || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "a" || e.key === "A") decide("approve");
+  else if ((e.key === "r" || e.key === "R") && !denyBtn.disabled) decide("deny");
+  else if (e.key === "t" || e.key === "T") document.getElementById("theme-btn").click();
+  else if (e.key === "?") document.getElementById("help").classList.toggle("show");
+});
+</script>
+</body>
+</html>
